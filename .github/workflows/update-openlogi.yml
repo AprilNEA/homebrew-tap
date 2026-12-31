@@ -1,13 +1,23 @@
-name: Update OpenLogi Latest Cask
+name: Update OpenLogi Casks
 
 on:
   repository_dispatch:
-    types: [update-openlogi]
+    types: [update-openlogi, update-openlogi-beta]
   workflow_dispatch:
     inputs:
-      version:
-        description: "Release version (e.g. 0.0.2)"
+      channel:
+        description: "Cask to update: openlogi@<channel>"
+        type: choice
+        options: [latest, beta]
+        default: latest
         required: true
+      version:
+        description: "Release version (e.g. 0.0.2 or 0.0.3-beta.4)"
+        required: true
+
+# A stable release can send both events at once, and both runs push.
+concurrency:
+  group: update-openlogi
 
 jobs:
   update:
@@ -15,23 +25,22 @@ jobs:
     permissions:
       contents: write
     steps:
+      # The event's own commit is stale when an earlier queued run has pushed.
       - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.repository.default_branch }}
 
-      - name: Determine version
-        id: version
+      - name: Determine cask and version
+        env:
+          CHANNEL: ${{ inputs.channel || (github.event.action == 'update-openlogi-beta' && 'beta' || 'latest') }}
+          VERSION: ${{ inputs.version || github.event.client_payload.version }}
         run: |
-          if [ "${{ github.event_name }}" = "repository_dispatch" ]; then
-            VERSION="${{ github.event.client_payload.version }}"
-          else
-            VERSION="${{ github.event.inputs.version }}"
-          fi
-          VERSION="${VERSION#v}"
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "CHANNEL=${CHANNEL}" >> "$GITHUB_ENV"
+          echo "VERSION=${VERSION#v}" >> "$GITHUB_ENV"
 
       - name: Download DMGs and compute checksums
         id: checksum
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
           for arch in arm64 x86_64; do
             url="https://github.com/AprilNEA/OpenLogi/releases/download/v${VERSION}/OpenLogi-v${VERSION}-macos-${arch}.dmg"
             dmg="/tmp/openlogi-${arch}.dmg"
@@ -46,17 +55,31 @@ jobs:
           done
 
       - name: Generate cask
+        env:
+          SHA256_ARM64: ${{ steps.checksum.outputs.sha256_arm64 }}
+          SHA256_X86_64: ${{ steps.checksum.outputs.sha256_x86_64 }}
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
           mkdir -p Casks
 
-          cat > Casks/openlogi@latest.rb <<EOF
-          cask "openlogi@latest" do
+          if [ "$CHANNEL" = "beta" ]; then
+            OTHER=latest
+            LIVECHECK='url "https://updates.openlogi.org/channels/beta/latest.json"
+              strategy :json do |json|
+                json["version"]
+              end'
+          else
+            OTHER=beta
+            LIVECHECK='url :url
+              strategy :github_latest'
+          fi
+
+          cat > "Casks/openlogi@${CHANNEL}.rb" <<EOF
+          cask "openlogi@${CHANNEL}" do
             arch arm: "arm64", intel: "x86_64"
 
             version "${VERSION}"
-            sha256 arm:   "${{ steps.checksum.outputs.sha256_arm64 }}",
-                   intel: "${{ steps.checksum.outputs.sha256_x86_64 }}"
+            sha256 arm:   "${SHA256_ARM64}",
+                   intel: "${SHA256_X86_64}"
 
             url "https://github.com/AprilNEA/OpenLogi/releases/download/v#{version}/OpenLogi-v#{version}-macos-#{arch}.dmg"
             name "OpenLogi"
@@ -64,12 +87,14 @@ jobs:
             homepage "https://github.com/AprilNEA/OpenLogi"
 
             livecheck do
-              url :url
-              strategy :github_latest
+              ${LIVECHECK}
             end
 
             auto_updates true
-            conflicts_with cask: "openlogi"
+            conflicts_with cask: [
+              "openlogi",
+              "openlogi@${OTHER}",
+            ]
             depends_on macos: :ventura
 
             app "OpenLogi.app"
@@ -86,10 +111,9 @@ jobs:
 
       - name: Commit and push
         run: |
-          VERSION="${{ steps.version.outputs.version }}"
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Casks/openlogi@latest.rb
+          git add "Casks/openlogi@${CHANNEL}.rb"
           git diff --cached --quiet && echo "No changes" && exit 0
-          git commit -m "Update openlogi@latest to ${VERSION}"
+          git commit -m "Update openlogi@${CHANNEL} to ${VERSION}"
           git push

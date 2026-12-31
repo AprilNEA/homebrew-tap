@@ -16,7 +16,10 @@ cask "openlogi@latest" do
   end
 
   auto_updates true
-  conflicts_with cask: "openlogi"
+  conflicts_with cask: [
+    "openlogi",
+    "openlogi@beta",
+  ]
   depends_on macos: :ventura
 
   app "OpenLogi.app"
