@@ -1,9 +1,9 @@
 cask "openlogi@beta" do
   arch arm: "arm64", intel: "x86_64"
 
-  version "0.9.2-beta.71"
-  sha256 arm:   "ab7ff972b3f8b1238d5aa891ed36cd30d7ac4e6d739364866016136ae4726d71",
-         intel: "dc42fd5202249a3e83acf9eb8b8554c7daff6e3c236a74cc9330dc0335ef45af"
+  version "0.9.2-beta.332"
+  sha256 arm:   "11f23d4cbf1f1d8fab0bc9935adcb129cf60ea8da714fc778353137b53d31eac",
+         intel: "4f76728a42ea95e94875d218fca48f56fbcf43b30e371dcd0efd6ed4fa060774"
 
   url "https://github.com/AprilNEA/OpenLogi/releases/download/v#{version}/OpenLogi-v#{version}-macos-#{arch}.dmg"
   name "OpenLogi"
